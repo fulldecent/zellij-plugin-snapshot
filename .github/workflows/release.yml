@@ -18,6 +18,7 @@
 #   gh attestation verify ./zellij-plugin-snapshot -R OWNER/REPO
 #   gh attestation verify ./zellij-plugin-snapshot -R OWNER/REPO --bundle ./release.sigstore.jsonl
 #   gh attestation verify ./zellij-plugin-snapshot -R OWNER/REPO --bundle ./release.sigstore.jsonl --predicate-type urn:version
+#   gh attestation verify ./zellij-plugin-snapshot -R OWNER/REPO --bundle ./release.sigstore.jsonl --predicate-type https://in-toto.io/attestation/reference/v0.1
 
 name: Release
 
@@ -97,6 +98,9 @@ jobs:
       id-token: write
       attestations: write
     steps:
+      - name: Check out this commit
+        uses: actions/checkout@v7
+
       - name: Download the build
         uses: actions/download-artifact@v8
         with:
@@ -119,21 +123,45 @@ jobs:
           echo "tag=$TAG" >> "$GITHUB_OUTPUT"
           echo "version=${TAG#v}" >> "$GITHUB_OUTPUT"
 
-      - name: Attest the version
-        id: version
-        uses: actions/attest@v4
-        with:
-          subject-path: dist/*
-          predicate-type: urn:version
-          predicate: ${{ format('{{"version":"{0}"}}', steps.tag.outputs.version) }}
+      # actions/attest cannot set downloadLocation on a subject. The script signs
+      # the version statement and the latest-manifest reference.
+      - name: Attest the version and the latest manifest
+        env:
+          TAG: ${{ steps.tag.outputs.tag }}
+          SIDECAR_NAME: release.sigstore.jsonl
+          VERSION_BUNDLE: ${{ runner.temp }}/version.sigstore.json
+          REFERENCE_BUNDLE: ${{ runner.temp }}/reference.sigstore.json
+          REPO_VISIBILITY: ${{ github.event.repository.visibility }}
+        run: |
+          npm install --prefix "$RUNNER_TEMP/attest-deps" --no-save --no-package-lock \
+            @sigstore/sign@3.1.0 \
+            @sigstore/bundle@3.1.0
+          cp .github/scripts/attest-release.mjs "$RUNNER_TEMP/attest-deps/attest-release.mjs"
+          node "$RUNNER_TEMP/attest-deps/attest-release.mjs" dist
 
       # dist/* was already attested. Write the sidecar after, so it is not a subject.
       - name: Write the sidecar
         env:
-          VERSION_BUNDLE: ${{ steps.version.outputs.bundle-path }}
+          VERSION_BUNDLE: ${{ runner.temp }}/version.sigstore.json
+          REFERENCE_BUNDLE: ${{ runner.temp }}/reference.sigstore.json
         run: |
           jq -c . "$RUNNER_TEMP/provenance.sigstore.json" > dist/release.sigstore.jsonl
           jq -c . "$VERSION_BUNDLE" >> dist/release.sigstore.jsonl
+          jq -c . "$REFERENCE_BUNDLE" >> dist/release.sigstore.jsonl
+
+      # The sidecar is the file users download. GitHub's attestations API is the
+      # other way gh attestation verify finds a statement when no bundle is given.
+      - name: Store the attestations
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION_BUNDLE: ${{ runner.temp }}/version.sigstore.json
+          REFERENCE_BUNDLE: ${{ runner.temp }}/reference.sigstore.json
+        run: |
+          for bundle in "$VERSION_BUNDLE" "$REFERENCE_BUNDLE"; do
+            jq -n --slurpfile bundle "$bundle" '{bundle: $bundle[0]}' \
+              | gh api --method POST -H "Accept: application/vnd.github+json" \
+                  "repos/${GITHUB_REPOSITORY}/attestations" --input -
+          done
 
       - name: Check the sidecar
         env:
@@ -144,6 +172,11 @@ jobs:
             gh attestation verify "$f" -R "$GITHUB_REPOSITORY" --bundle dist/release.sigstore.jsonl
             gh attestation verify "$f" -R "$GITHUB_REPOSITORY" --bundle dist/release.sigstore.jsonl \
               --predicate-type urn:version
+            gh attestation verify "$f" -R "$GITHUB_REPOSITORY" --bundle dist/release.sigstore.jsonl \
+              --predicate-type https://in-toto.io/attestation/reference/v0.1
+            gh attestation verify "$f" -R "$GITHUB_REPOSITORY" --predicate-type urn:version
+            gh attestation verify "$f" -R "$GITHUB_REPOSITORY" \
+              --predicate-type https://in-toto.io/attestation/reference/v0.1
           done
 
       - name: Publish GitHub Release
