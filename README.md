@@ -311,7 +311,7 @@ Use `fix:`, `feat:` or `BREAKING CHANGE:` in your commit messages. This triggers
 
 The [release workflow](.github/workflows/release.yml) uses Release Please's `simple` release type. Set the version in [Cargo.toml](Cargo.toml) and [Cargo.lock](Cargo.lock) to the proposed release version before merging the release pull request.
 
-[Build and test](.github/workflows/build-test.yml) builds and tests a release-mode Linux binary, then attests and uploads it. The release includes `zellij-plugin-snapshot` and `release.sigstore.jsonl`, containing build provenance and version attestations. The published binary is for Linux; build from source on macOS or Windows.
+[Build and test](.github/workflows/build-test.yml) builds and tests a release-mode Linux binary, then attests and uploads it. The release includes `zellij-plugin-snapshot` and `release.sigstore.jsonl`. The sidecar records build provenance, the release version, the versioned download URL, and a link to the current attestation file. The published binary is for Linux; build from source on macOS or Windows.
 
 The same workflow then publishes the crate to crates.io with Trusted Publishing.
 
