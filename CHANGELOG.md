@@ -1,5 +1,32 @@
 # Changelog
 
+## [1.0.0](https://github.com/fulldecent/zellij-plugin-snapshot/compare/v0.3.0...v1.0.0) (2026-12-02)
+
+
+### Features
+
+* attest the download URL and the latest manifest ([68b4933](https://github.com/fulldecent/zellij-plugin-snapshot/commit/68b49333bd58031c6b093db3597c41946ab3dbf7))
+
+
+### Bug Fixes
+
+* do not attest a fresh build over an existing release ([a5f9b79](https://github.com/fulldecent/zellij-plugin-snapshot/commit/a5f9b7911906a903501443052675c48e8fdf3c43))
+* guard draft recovery against the wrong release ([67f7f4d](https://github.com/fulldecent/zellij-plugin-snapshot/commit/67f7f4d823d79d35e027c9c6335cec29086d57d1))
+* make the latest reference a valid resource descriptor ([95de14d](https://github.com/fulldecent/zellij-plugin-snapshot/commit/95de14dc0b12a110c3af9ce01a1fca9c95d695bf))
+* page through stored bundles and keep a valid draft ([e9d30a9](https://github.com/fulldecent/zellij-plugin-snapshot/commit/e9d30a9d149cd9da79cfad7776575251d2186704))
+* publish a recovered draft on the verified commit ([e78d418](https://github.com/fulldecent/zellij-plugin-snapshot/commit/e78d418fdabd96a930b137891053e2ac7f06ebfd))
+* publish a verified draft and delete a broken one ([02f6e8f](https://github.com/fulldecent/zellij-plugin-snapshot/commit/02f6e8f82bbfa855bdf309e1f3bc7151a196b136))
+* publish before storing and skip a missing reference check ([033a0cd](https://github.com/fulldecent/zellij-plugin-snapshot/commit/033a0cddd7387095ffe3683c56a466a25ea8a486))
+* publish crate 0.3.0 after the GitHub release ([92d4735](https://github.com/fulldecent/zellij-plugin-snapshot/commit/92d4735c37f5dbf18f015eb3f9f07e7f586865a9))
+* recover a draft before its tag exists ([7eba2ce](https://github.com/fulldecent/zellij-plugin-snapshot/commit/7eba2ce8a97f4ef1e327dc69b34d546b2c5b8b00))
+* require the stored attestation to match the local bundle ([2640a9c](https://github.com/fulldecent/zellij-plugin-snapshot/commit/2640a9c3105fd2b78da4393891967f6b174666d5))
+* resume attestation upload from the published sidecar ([589b08f](https://github.com/fulldecent/zellij-plugin-snapshot/commit/589b08f9db2234a7df65f0eb8c55bc52563c79c0))
+
+
+### Miscellaneous Chores
+
+* set the next release to 1.0.0 ([c48098c](https://github.com/fulldecent/zellij-plugin-snapshot/commit/c48098cb139edf7ff09690d353cbaa2b2ab00a64))
+
 ## [0.3.0](https://github.com/fulldecent/zellij-plugin-snapshot/compare/v0.2.3...v0.3.0) (2026-11-19)
 
 
