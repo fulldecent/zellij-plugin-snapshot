@@ -205,11 +205,16 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ steps.tag.outputs.tag }}
+          EXISTS: ${{ steps.existing.outputs.exists }}
         run: |
           # One call, files included. A later upload fails once release immutability is on.
-          # A rerun keeps the existing release and continues on to crates.io.
-          if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+          # A second run that signed a fresh build must not store that build after
+          # another run has published the tag.
+          if [ "$EXISTS" = "true" ]; then
             echo "Release $TAG already exists"
+          elif gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            echo "Release $TAG appeared after this run signed a fresh build" >&2
+            exit 1
           else
             gh release create "$TAG" dist/* \
               --repo "$GITHUB_REPOSITORY" \
@@ -219,15 +224,54 @@ jobs:
               --latest
           fi
 
-      # Store only after the release exists, so the download URL serves these bytes.
-      # A rerun of an existing tag skips this. That run did not sign new bytes.
+      # A rerun stores the bundles from the published sidecar when it has them.
+      # v0.3.0 has no reference statement, so that rerun leaves storage unchanged.
       - name: Store the attestations
-        if: steps.existing.outputs.exists != 'true'
+        id: store
         env:
           GH_TOKEN: ${{ github.token }}
+          EXISTS: ${{ steps.existing.outputs.exists }}
           VERSION_BUNDLE: ${{ runner.temp }}/version.sigstore.json
           REFERENCE_BUNDLE: ${{ runner.temp }}/reference.sigstore.json
         run: |
+          if [ "$EXISTS" = "true" ]; then
+            has_reference=false
+            while IFS= read -r line || [ -n "$line" ]; do
+              [ -z "$line" ] && continue
+              payload=$(printf '%s' "$line" | jq -r '.dsseEnvelope.payload // empty')
+              [ -z "$payload" ] && continue
+              ptype=$(printf '%s' "$payload" | base64 -d | jq -r '.predicateType // empty')
+              if [ "$ptype" = "https://in-toto.io/attestation/reference/v0.1" ]; then
+                has_reference=true
+              fi
+            done < dist/release.sigstore.jsonl
+            if [ "$has_reference" != "true" ]; then
+              echo "published sidecar has no reference statement"
+              echo "stored=false" >> "$GITHUB_OUTPUT"
+              exit 0
+            fi
+            extract_bundle() {
+              want="$1"
+              dest="$2"
+              found=false
+              while IFS= read -r line || [ -n "$line" ]; do
+                [ -z "$line" ] && continue
+                payload=$(printf '%s' "$line" | jq -r '.dsseEnvelope.payload // empty')
+                [ -z "$payload" ] && continue
+                ptype=$(printf '%s' "$payload" | base64 -d | jq -r '.predicateType // empty')
+                if [ "$ptype" = "$want" ]; then
+                  printf '%s\n' "$line" > "$dest"
+                  found=true
+                fi
+              done < dist/release.sigstore.jsonl
+              if [ "$found" != true ]; then
+                echo "published sidecar is missing $want" >&2
+                return 1
+              fi
+            }
+            extract_bundle "urn:version" "$VERSION_BUNDLE"
+            extract_bundle "https://in-toto.io/attestation/reference/v0.1" "$REFERENCE_BUNDLE"
+          fi
           post_bundle() {
             bundle="$1"
             attempt=1
@@ -243,7 +287,14 @@ jobs:
                 status=$(printf '%s\n' "$output" | sed -n 's/.*HTTP \([0-9][0-9][0-9]\).*/\1/p' | head -n 1)
               fi
               case "$status" in
-                200|201) return 0 ;;
+                200|201|409) return 0 ;;
+                422)
+                  if printf '%s\n' "$output" | grep -Eqi 'already exists|already_exists|duplicate'; then
+                    return 0
+                  fi
+                  echo "attestation upload failed with HTTP $status" >&2
+                  return 1
+                  ;;
                 502|503|504) ;;
                 "")
                   if [ "$rc" -eq 0 ]; then
@@ -266,9 +317,10 @@ jobs:
           for bundle in "$VERSION_BUNDLE" "$REFERENCE_BUNDLE"; do
             post_bundle "$bundle"
           done
+          echo "stored=true" >> "$GITHUB_OUTPUT"
 
       - name: Check the stored attestations
-        if: steps.existing.outputs.exists != 'true'
+        if: steps.store.outputs.stored == 'true'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
