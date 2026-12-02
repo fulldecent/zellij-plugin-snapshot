@@ -139,6 +139,16 @@ jobs:
           # A published release is kept, including one whose sidecar has no
           # reference statement. A draft is published only when it has that
           # statement and the signed version and URLs name this tag.
+          tag_matches_run() {
+            tagged=$(gh api "repos/${GITHUB_REPOSITORY}/commits/${TAG}" --jq .sha) || {
+              echo "could not resolve tag $TAG; leaving the draft in place" >&2
+              exit 1
+            }
+            if [ "$tagged" != "$GITHUB_SHA" ]; then
+              echo "tag $TAG points at $tagged, not this run ($GITHUB_SHA). Rerun from the tagged commit." >&2
+              exit 1
+            fi
+          }
           draft=$(gh release view "$TAG" --repo "$GITHUB_REPOSITORY" --json isDraft --jq .isDraft 2>/dev/null || true)
           if [ "$draft" = "false" ]; then
             rm -rf dist
@@ -146,11 +156,16 @@ jobs:
             gh release download "$TAG" --repo "$GITHUB_REPOSITORY" --dir dist
             echo "exists=true" >> "$GITHUB_OUTPUT"
           elif [ "$draft" = "true" ]; then
+            asset_count=$(gh release view "$TAG" --repo "$GITHUB_REPOSITORY" --json assets --jq '.assets | length')
             mkdir -p "$RUNNER_TEMP/draft-assets"
-            if ! gh release download "$TAG" --repo "$GITHUB_REPOSITORY" --dir "$RUNNER_TEMP/draft-assets"; then
+            if [ "$asset_count" -eq 0 ]; then
+              tag_matches_run
+              gh release delete "$TAG" --repo "$GITHUB_REPOSITORY" --yes
+              echo "exists=false" >> "$GITHUB_OUTPUT"
+            elif ! gh release download "$TAG" --repo "$GITHUB_REPOSITORY" --dir "$RUNNER_TEMP/draft-assets"; then
               echo "could not download draft $TAG; leaving the draft in place" >&2
               exit 1
-            fi
+            else
             sidecar="$RUNNER_TEMP/draft-assets/release.sigstore.jsonl"
             files=0
             for f in "$RUNNER_TEMP"/draft-assets/*; do
@@ -174,6 +189,7 @@ jobs:
               done < "$sidecar"
             fi
             if [ ! -f "$sidecar" ] || [ "$files" -eq 0 ] || [ "$parse_ok" != true ] || [ "$has_reference" != true ]; then
+              tag_matches_run
               gh release delete "$TAG" --repo "$GITHUB_REPOSITORY" --yes
               echo "exists=false" >> "$GITHUB_OUTPUT"
             else
@@ -182,6 +198,11 @@ jobs:
                 [ "$(basename "$f")" = release.sigstore.jsonl ] && continue
                 [ -f "$f" ] || continue
                 first=$f
+                gh attestation verify "$f" -R "$GITHUB_REPOSITORY" --bundle "$sidecar" \
+                  --predicate-type https://slsa.dev/provenance/v1 >/dev/null || {
+                  echo "could not verify the draft provenance; leaving the draft in place" >&2
+                  exit 1
+                }
                 gh attestation verify "$f" -R "$GITHUB_REPOSITORY" --bundle "$sidecar" \
                   --predicate-type urn:version >/dev/null || {
                   echo "could not verify the draft version statement; leaving the draft in place" >&2
@@ -219,9 +240,11 @@ jobs:
                 cp -a "$RUNNER_TEMP/draft-assets/." dist/
                 echo "exists=true" >> "$GITHUB_OUTPUT"
               else
+                tag_matches_run
                 gh release delete "$TAG" --repo "$GITHUB_REPOSITORY" --yes
                 echo "exists=false" >> "$GITHUB_OUTPUT"
               fi
+            fi
             fi
           else
             echo "exists=false" >> "$GITHUB_OUTPUT"
@@ -304,6 +327,14 @@ jobs:
               exit 1
             fi
             if [ "$state" = "true" ]; then
+              tagged=$(gh api "repos/${GITHUB_REPOSITORY}/commits/${TAG}" --jq .sha) || {
+                echo "could not resolve tag $TAG; leaving the draft in place" >&2
+                exit 1
+              }
+              if [ "$tagged" != "$GITHUB_SHA" ]; then
+                echo "tag $TAG points at $tagged, not this run ($GITHUB_SHA). Rerun from the tagged commit." >&2
+                exit 1
+              fi
               gh release delete "$TAG" --repo "$GITHUB_REPOSITORY" --yes
             fi
             gh release create "$TAG" dist/* \
@@ -422,19 +453,28 @@ jobs:
             predicate="$1"
             local_bundle="$2"
             artifact="$3"
-            verified=$(gh attestation verify "$artifact" -R "$GITHUB_REPOSITORY" \
-              --predicate-type "$predicate" --format json)
-            count=$(printf '%s\n' "$verified" | jq --slurpfile local "$local_bundle" '
-              [ .[] | .attestation.bundle.dsseEnvelope
-                | select(
-                    .payload == $local[0].dsseEnvelope.payload
-                    and ([.signatures[].sig] == [$local[0].dsseEnvelope.signatures[].sig])
-                  )
-              ] | length')
-            if [ "$count" -lt 1 ]; then
-              echo "stored $predicate attestation does not match the local bundle" >&2
-              return 1
-            fi
+            digest=$(sha256sum "$artifact" | awk '{print $1}')
+            local_payload=$(jq -r '.dsseEnvelope.payload' "$local_bundle")
+            local_sigs=$(jq -c '.dsseEnvelope.signatures | map(.sig)' "$local_bundle")
+            page=1
+            while [ "$page" -le 50 ]; do
+              resp=$(gh api --method GET -H "Accept: application/vnd.github+json" \
+                "repos/${GITHUB_REPOSITORY}/attestations/sha256:${digest}?per_page=100&page=${page}")
+              count=$(printf '%s\n' "$resp" | jq --arg payload "$local_payload" --argjson sigs "$local_sigs" '
+                [ .attestations[]?.bundle.dsseEnvelope
+                  | select(.payload == $payload and ((.signatures | map(.sig)) == $sigs))
+                ] | length')
+              if [ "$count" -ge 1 ]; then
+                return 0
+              fi
+              n=$(printf '%s\n' "$resp" | jq '.attestations | length')
+              if [ "${n:-0}" -lt 100 ]; then
+                break
+              fi
+              page=$((page + 1))
+            done
+            echo "stored $predicate attestation does not match the local bundle" >&2
+            return 1
           }
           for f in dist/*; do
             [ "$f" = dist/release.sigstore.jsonl ] && continue
