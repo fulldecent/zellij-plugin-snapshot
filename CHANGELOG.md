@@ -1,5 +1,18 @@
 # Changelog
 
+## [1.0.1](https://github.com/fulldecent/zellij-plugin-snapshot/compare/v1.0.0...v1.0.1) (2026-12-23)
+
+
+### Bug Fixes
+
+* classify skipped commits by subject and ignore superseded pending releases ([ade7793](https://github.com/fulldecent/zellij-plugin-snapshot/commit/ade779379d4e66b242b7b403b5b0a9c55d88f334))
+* match mixed-case feat, fix, and perf subjects ([8801415](https://github.com/fulldecent/zellij-plugin-snapshot/commit/8801415b41cc5d2a94e0cb76ca726fbe5626ccb6))
+* refresh the skipped-release baseline and keep tags on main ([cf9c416](https://github.com/fulldecent/zellij-plugin-snapshot/commit/cf9c416187204a564934567d3228a0bd1446c59e))
+* skip the release scan when HEAD is already published ([2cadbf8](https://github.com/fulldecent/zellij-plugin-snapshot/commit/2cadbf8d50c2ba81a525b2cac1fd45b3ccc8b589))
+* treat a draft release as still unpublished ([b2d9889](https://github.com/fulldecent/zellij-plugin-snapshot/commit/b2d9889540b20b8f446a6708be231063cc2054c7))
+* use a published release or the bootstrap tag as the scan baseline ([b0e1245](https://github.com/fulldecent/zellij-plugin-snapshot/commit/b0e124501c8850d04db79fbbf3304f3822e8fc7e))
+* use an unreleased version tag as the bootstrap scan baseline ([c5a1bf1](https://github.com/fulldecent/zellij-plugin-snapshot/commit/c5a1bf135f104406be6d546c8a2482b83c4019f4))
+
 ## [1.0.0](https://github.com/fulldecent/zellij-plugin-snapshot/compare/v0.3.0...v1.0.0) (2026-12-02)
 
 
